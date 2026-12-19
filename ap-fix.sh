@@ -1,35 +1,17 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-# MAQEND: mevcut AP profilini 2.4 GHz'e sabitle.
-# Varsayilan yalnizca kayitli profili degistirir.
-# --apply ile AP yeniden baslatilir; Wi-Fi baglantisi kesilebilir.
-[[ $EUID -eq 0 ]] || { echo "sudo bash $0 $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "sudo bash $0 --apply" >&2; exit 1; }
+command -v nmcli >/dev/null || { echo "NetworkManager (nmcli) bulunamadi." >&2; exit 1; }
+profile=yakalife
 apply=0
 if [[ ${1:-} == --apply ]]; then apply=1; shift; fi
 [[ $# -eq 0 ]] || { echo "Kullanim: sudo bash $0 [--apply]" >&2; exit 2; }
-config="${MAKET_CONFIG_FILE:-/home/hisarbey/yangorev/data/maket_config.json}"
-command -v nmcli >/dev/null
-profile="$(python3 - "$config" <<'PY'
-import json, sys
-with open(sys.argv[1], encoding="utf-8") as f:
-    print(json.load(f).get("network", {}).get("ap_connection", "gokdemir"))
-PY
-)"
-[[ -n "$profile" ]]
-uuid="$(nmcli -g connection.uuid connection show id "$profile")"
+uuid="$(nmcli -g connection.uuid connection show id "$profile")" || { echo "yakalife profili bulunamadi." >&2; nmcli connection show; exit 1; }
 [[ "$uuid" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "AP profili belirsiz." >&2; exit 1; }
-[[ "$(nmcli -g 802-11-wireless.mode connection show uuid "$uuid")" == ap ]] || { echo "Profil AP modunda degil." >&2; exit 1; }
-old_band="$(nmcli -g 802-11-wireless.band connection show uuid "$uuid")"
-old_channel="$(nmcli -g 802-11-wireless.channel connection show uuid "$uuid")"
-[[ "$old_band" != "--" ]] || old_band=""
-[[ "$old_channel" =~ ^[0-9]+$ ]] || old_channel=0
-nmcli connection modify uuid "$uuid" 802-11-wireless.band bg 802-11-wireless.channel 0
+[[ "$(nmcli -g 802-11-wireless.mode connection show uuid "$uuid")" == ap ]] || { echo "yakalife AP modunda degil." >&2; exit 1; }
+nmcli connection modify uuid "$uuid" 802-11-wireless.band bg 802-11-wireless.channel 6
 if (( apply )); then
-    if ! nmcli connection up uuid "$uuid"; then
-        nmcli connection modify uuid "$uuid" 802-11-wireless.band "$old_band" 802-11-wireless.channel "$old_channel"
-        nmcli connection up uuid "$uuid" || true
-        exit 1
-    fi
+    nmcli connection up uuid "$uuid" || { echo "AP aktivasyonu basarisiz; 2.4 GHz ayari korundu." >&2; exit 1; }
 fi
 nmcli -f 802-11-wireless.mode,802-11-wireless.band,802-11-wireless.channel connection show uuid "$uuid"
-echo "2.4 GHz profili kaydedildi. --apply verilmediyse sonraki aktivasyonda uygulanir."
+echo "yakalife: 2.4 GHz zorunlu, kanal 6."
